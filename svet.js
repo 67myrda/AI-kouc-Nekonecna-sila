@@ -159,25 +159,13 @@
 
   /* ==================== TREZOR ==================== */
 
-  var KOLO = '<circle cx="49" cy="48" r="13" fill="#2a2046" stroke="url(#rim)" stroke-width="1.5"/><path d="M49 48 29 33M49 48 69 33M49 48V73" stroke="#8d6bbd" stroke-width="5.5" stroke-linecap="round"/><path d="M48 46 29 32M50 46 68 32" stroke="#ffab94" stroke-width="1.4" stroke-linecap="round"/><circle cx="49" cy="48" r="7" fill="#33264f" stroke="#c08ae0" stroke-width="1.5"/>';
-  function trezorTelo() {
-    return '<path d="M14 92h14v6H14ZM72 92h14v6H72Z" fill="#17122a"/><rect width="100" height="94" rx="14" fill="url(#mat)" stroke="url(#rim)" stroke-width="2.2"/>';
-  }
-  function trezorZavreny() {
-    return trezorTelo() + '<rect x="11" y="11" width="78" height="72" rx="7" fill="url(#mat)" stroke="#120d1e" stroke-width="3"/><rect x="12.5" y="12.5" width="75" height="69" rx="6" fill="none" stroke="url(#rim)" stroke-width="1.2" opacity=".8"/><g class="kolo">' + KOLO + '</g><rect x="85" y="22" width="8" height="15" rx="2" fill="#6a4f9c"/><rect x="85" y="57" width="8" height="15" rx="2" fill="#6a4f9c"/>';
-  }
-  function trezor(stav) {
-    var t;
-    if (stav === "open" || stav === "empty") {
-      var uvnitr = stav === "open"
-        ? '<rect x="11" y="11" width="78" height="72" rx="7" fill="#3a1836"/><ellipse class="a gl" cx="50" cy="50" rx="52" ry="46" fill="url(#lamp)"/><g class="a sp"><path transform="translate(26 23) scale(.48)" d="' + OBRYS + '" fill="url(#now)"/></g>'
-        : '<rect x="11" y="11" width="78" height="72" rx="7" fill="#17112c"/><path d="M50 33v28M36 47h28" stroke="#ffb39c" stroke-width="3" stroke-linecap="round"/>';
-      t = trezorTelo() + uvnitr + '<rect x="11" y="11" width="78" height="72" rx="7" fill="none" stroke="url(#rim)" stroke-width="1.4"/>' +
-        '<path d="M91 12 119 4a4 4 0 0 1 5 4V90a4 4 0 0 1-5 4L91 84Z" fill="url(#mat)" stroke="url(#rim)" stroke-width="1.8" stroke-linejoin="round"/><g transform="translate(107 49) scale(.42 .9) translate(-49 -48)">' + KOLO + "</g>";
-    } else {
-      t = (stav === "unlockable" ? '<ellipse class="a gl" cx="50" cy="48" rx="92" ry="78" fill="url(#lamp)"/>' : "") + trezorZavreny();
-    }
-    return '<svg class="trezor trezor--' + stav + '" viewBox="' + (stav === "open" || stav === "empty" ? "-8" : "-20") + ' -8 140 110" aria-hidden="true">' + t + "</svg>";
+  /* skutečné obrázky sejfu; „dvere“ a „kolo“ jsou zvlášť jen kvůli otáčení při odemykání */
+  var SEJF = { sealed: "zavreny", unlockable: "zavreny", empty: "prazdny", open: "otevreny" };
+  function obrazekSejfu(jmeno, trida) { return '<img src="sejf-' + jmeno + '.webp" alt="" width="640" height="610"' + (trida ? ' class="' + trida + '"' : "") + ">"; }
+  function trezor(stav) { return '<span class="trezor trezor--' + stav + '" aria-hidden="true">' + obrazekSejfu(SEJF[stav]) + "</span>"; }
+  /* odemčení: kolo se otočí, dveře povolí a uvnitř se rozsvítí */
+  function trezorOdemyka() {
+    return '<span class="trezor trezor--odemyka" aria-hidden="true">' + obrazekSejfu("dvere") + '<img src="sejf-kolo.webp" alt="" class="sejf-kolo">' + obrazekSejfu("prazdny", "sejf-povoli") + obrazekSejfu("otevreny", "sejf-sviti") + "</span>";
   }
 
   /* ==================== SCÉNA: DNES (pokoj s oknem) ==================== */
@@ -235,15 +223,15 @@
       plochy += plocha(x, sill - bh, c.bw - 3, bh, "Otevřít pilíř " + p[1], 'data-kniha="' + p[0] + '"', 5);
       x += c.bw;
     });
-    if (c.vx) f += '<g transform="translate(' + c.vx + " " + (sill - 76) + ') scale(.78)">' + trezorZavreny() + "</g>";
     f += jim(c.cx, sill, c.ck) + '<g class="svetlo">' + jiskricky(c.lx + 10, sill - c.LH * 0.1, c.LH * 0.6, c.LH * 0.45, 7) + "</g>";
     var n = d.trezory, slovo = n + " ze 7 snů" + (mobil ? "" : " v trezoru");
     return zadni + platno + svg(w, h, f, "nad", "Parapet u okna: lampa, pět knih za pět pilířů a spící černý kocour Jimbeam.") +
+      '<p class="sny" style="left:' + c.sx + "px;top:" + c.sn[1] + 'px;transform:translateX(-50%);white-space:nowrap">Minuta klidu</p>' + plocha(c.sx - c.ss, Y + 6, c.ss * 2, c.sn[1] - Y + 22, "Minuta klidu: dýchat s hvězdou", "data-klid", 24) +
       '<p class="sny" style="left:' + c.sn[0] + "px;top:" + c.sn[1] + 'px">' + slovo + "</p>" +
       '<img src="certina.svg" alt="Portrét Čertiny, dlouhosrsté želvovinové kočky se zelenýma očima" style="left:' + c.ce[0] + "px;top:" + c.ce[1] + "px;width:" + c.ce[2] + 'px">' + plochy +
       plocha(c.lx - c.LH * 0.3, sill - c.LH, c.LH * 0.6, c.LH * 0.48, "Zhasnout nebo rozsvítit lampu", "data-lampa") +
       plocha(c.dr[0] - 14, c.dr[1] - 18, 150 * c.dr[3] + 20, 124 * c.dr[4] + 14, slovo + ". Otevřít Trezor snů", 'data-jdi="denik"') +
-      (c.vx ? plocha(c.vx, sill - 76, 78, 76, "Otevřít Trezor snů", 'data-jdi="denik"') : "") + pohladit(c.cx, sill, c.ck);
+      (c.vx ? '<img src="sejf-zavreny.webp" alt="" style="left:' + (c.vx - 11) + "px;top:" + (sill - 93) + 'px;width:98px">' + plocha(c.vx, sill - 88, 78, 88, "Otevřít Trezor snů", 'data-jdi="denik"') : "") + pohladit(c.cx, sill, c.ck);
   }
 
   /* Na šířku scéna vyplní celou výšku okna: záhlaví a hvězda zůstanou nahoře,
@@ -393,6 +381,35 @@
       svg(w, h, f + police(w, c.sill, h - c.sill) + jim(c.j[0], c.sill, c.j[1]), "nad", "Tři závěsné lampy, každá za jednu připomínku. Jimbeam spí pod nimi.") + plochy + pohladit(c.j[0], c.sill, c.j[1]);
   }
 
+  /* ==================== SCÉNA: VYSVĚTLIVKY (kniha, ze které vylétají slova) ==================== */
+
+  function kniha(x, y, k) {
+    var radky = "";
+    for (var i = 0; i < 6; i++) {
+      var ry = -92 + i * 14, q = 4 * Math.sin(i * 1.7);
+      radky += "M-104 " + (ry + 6) + "Q-64 " + (ry - 5) + " " + (-20 - Math.abs(q) * 3).toFixed(0) + " " + (ry + 8) + "M" + (20) + " " + (ry + 8) + "Q64 " + (ry - 5) + " " + (104 - Math.abs(q) * 5).toFixed(0) + " " + (ry + 6);
+    }
+    return '<g transform="translate(' + x + " " + y + ") scale(" + k + ')"><ellipse cy="2" rx="140" ry="9" fill="#0b0812" opacity=".6"/><path class="a gl" d="M-96-104-190-430H190L96-104Q46-120 0-96-46-120-96-104Z" fill="url(#paprsek)"/>' +
+      '<path d="M-134-2-120-116Q-58-130 0-104 58-130 120-116L134-2Q62-20 0 4-62-20-134-2Z" fill="url(#mat)" stroke="url(#rim)" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<path d="M-124-12-112-112Q-54-124 0-98V-6Q-58-28-124-12Z" fill="url(#pagel)"/><path d="M124-12 112-112Q54-124 0-98V-6Q58-28 124-12Z" fill="url(#pagep)"/><path d="M0-98V-6" stroke="#8a5aa8" stroke-width="2"/><path d="' + radky + '" fill="none" stroke="#5a3a7c" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/><ellipse class="a gl" cy="-104" rx="96" ry="30" fill="url(#plam)" opacity=".8"/></g>';
+  }
+  function scenaVysvetlivky(mobil, navic) {
+    var c = mobil
+      ? { w: 393, h: 464, hz: 282, sill: 440, hv: [338, 76, 106], hl: [290, 150], kn: [158, 0.82], j: [328, 0.6] }
+      : { w: 800, h: 640, hz: 380, sill: 616, hv: [654, 111, 206], hl: [500, 200], kn: [330, 1.3], j: [664, 1.02] };
+    dolu(c, navic);
+    var w = c.w, h = c.h, pismena = "", x0 = c.kn[0], y0 = c.sill - 118 * c.kn[1], x1 = c.hv[0], y1 = c.hv[1] + c.hv[2] * 0.5;
+    "síla stav klid cíl sen krok".split("").forEach(function (z, i) {
+      if (z === " ") return;
+      var t = i / 27, x = x0 + (x1 - x0) * Math.pow(t, 1.5) + Math.sin(i * 2.4) * (1 - t) * 46 * c.kn[1], y = y0 + (y1 - y0) * t;
+      pismena += '<text class="a pi" style="animation-delay:' + (-i * 0.37).toFixed(2) + 's" x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" font-size="' + ((mobil ? 17 : 26) * (1 - t * 0.5)).toFixed(0) + '" font-family="Fraunces, Georgia, serif" font-weight="700" fill="' + (i % 3 ? "#ffc6a4" : "#d9b4ff") + '" text-anchor="middle">' + z + "</text>";
+    });
+    return svg(w, h, "<defs>" + lin("paprsek", [[0, "#ffb07a", 0], [1, "#ffb07a", 0.42]], 0, 0, 0, 1) + lin("pagel", [[0, "#ffd9c4"], [1, "#e0b2da"]], 0, 0, 1, 0) + lin("pagep", [[0, "#d9b4e4"], [1, "#b09af0"]], 0, 0, 1, 0) + '</defs><rect width="' + w + '" height="' + (c.hz + 2) + '" fill="url(#nebe)"/><rect y="' + c.hz + '" width="' + w + '" height="' + (h - c.hz) + '" fill="#1a1236"/>' + hvezdicky(w, c.hz, Math.round(w / 7), 53, c.hl) + hvezda(c.hv[0], c.hv[1], c.hv[2])) +
+      '<canvas data-mriz="podlaha" data-sx="' + c.kn[0] / w + '" aria-hidden="true" style="left:0;top:' + (c.hz - 20) + "px;width:" + w + "px;height:" + (c.sill - c.hz + 20) + 'px"></canvas>' +
+      svg(w, h, police(w, c.sill, h - c.sill) + kniha(c.kn[0], c.sill, c.kn[1]) + jiskricky(c.kn[0], c.sill - 120 * c.kn[1], 200 * c.kn[1], 160 * c.kn[1], 10) + pismena + jimSedi(c.j[0], c.sill, c.j[1]), "nad", "Otevřená kniha na parapetu. Písmena z ní vylétají k velké hvězdě a Jimbeam se dívá za nimi.") +
+      '<button type="button" class="plocha" data-hladit aria-label="Pohladit Jimbeama" style="left:' + (c.j[0] - 50 * c.j[1]) + "px;top:" + (c.sill - 160 * c.j[1]) + "px;width:" + 100 * c.j[1] + "px;height:" + 160 * c.j[1] + 'px"></button><p class="vrni" aria-hidden="true" style="left:' + (c.j[0] - 24) + "px;top:" + (c.sill - 190 * c.j[1]) + 'px;font-size:18px">vrrr…</p>';
+  }
+
   /* ==================== PŘIHLÁŠENÍ ==================== */
 
   function scenaBrana(mobil, navic) {
@@ -538,8 +555,8 @@
 
   /* ==================== STAVBA SCÉN PODLE DISPLEJE ==================== */
 
-  var SCENY = { dnes: scenaDnes, cile: scenaCile, hodnoty: scenaHodnoty, techniky: scenaTechniky, denik: scenaDenik, pripominky: scenaPripominky, brana: scenaBrana };
-  var VYSKY = { cile: 664, hodnoty: 640, techniky: 620, pripominky: 620, brana: 640 };
+  var SCENY = { dnes: scenaDnes, cile: scenaCile, hodnoty: scenaHodnoty, techniky: scenaTechniky, denik: scenaDenik, pripominky: scenaPripominky, vysvetlivky: scenaVysvetlivky, brana: scenaBrana };
+  var VYSKY = { cile: 664, hodnoty: 640, techniky: 620, pripominky: 620, vysvetlivky: 640, brana: 640 };
   var naSirku = window.matchMedia("(min-width: 1000px) and (orientation: landscape)");
   var otisky = {};
 
@@ -631,6 +648,8 @@
       obal("dnes").classList.toggle("je-zhasnuto");
     } else if (d.jdi) {
       window.showView(d.jdi);
+    } else if ("klid" in d) {
+      window.MinutaKlidu.spust();
     } else if (d.kniha) {
       if (aktivni() !== "techniky") window.showView("techniky");
       postav("techniky");
@@ -645,7 +664,9 @@
     } else if (d.prepni) {
       ohlas("pripominka", d.prepni);
     } else if (d.kruh) {
-      if (performance.now() - dotazeno > 250) kruhJdi(Math.round(kruh.cil) + Math.round(rozdil(Number(d.kruh), kruh.cil)));
+      if (performance.now() - dotazeno <= 250) return;
+      if (Number(d.kruh) === kruh.i) ohlas("otevri", KNIHY[kruh.i][0]);
+      else kruhJdi(Math.round(kruh.cil) + Math.round(rozdil(Number(d.kruh), kruh.cil)));
     } else if ("kruhDal" in d) kruhJdi(Math.round(kruh.cil) + 1);
     else if ("kruhZpet" in d) kruhJdi(Math.round(kruh.cil) - 1);
   });
@@ -665,7 +686,9 @@
       if (e) e.classList.toggle("je-sviti", sviti);
     },
     trezor: trezor,
+    trezorOdemyka: trezorOdemyka,
     jimNaPolici: jimNaPolici,
+    jimSpi: function () { return '<svg viewBox="-112 -112 250 186" aria-hidden="true">' + jim(0, 0, 1) + "</svg>"; },
     hvezdaObrys: OBRYS,
     tema: function (id) {
       var i = KNIHY.findIndex(function (k) { return k[0] === id; });

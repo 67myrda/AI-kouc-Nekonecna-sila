@@ -29,9 +29,10 @@
       }
     });
 
-    moreTrigger.classList.toggle("je-uvnitr", ["hodnoty", "techniky", "denik", "pripominky"].indexOf(name) !== -1);
+    moreTrigger.classList.toggle("je-uvnitr", ["hodnoty", "techniky", "denik", "pripominky", "vysvetlivky"].indexOf(name) !== -1);
     closeMoreSheet();
     window.location.hash = name;
+    window.dispatchEvent(new CustomEvent("ai-kouc-zalozka", { detail: name }));
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   }
 
@@ -64,6 +65,16 @@
     if (e.target === moreSheet) closeMoreSheet();
   });
 
+  // spot na Vysvětlivkách: na mobilu na výšku, jinak na šířku; při odchodu se zastaví
+  var spot = document.getElementById("spot");
+  var spotTyp = window.innerWidth < 600 ? "vysku" : "sirku";
+  spot.poster = "spot-na-" + spotTyp + ".webp";
+  spot.src = "spot-na-" + spotTyp + ".mp4";
+  spot.classList.add("spot--" + spotTyp);
+  window.addEventListener("ai-kouc-zalozka", function (e) {
+    if (e.detail !== "vysvetlivky") spot.pause();
+  });
+
   // spustit z hashe v URL (umožní sdílet/otevřít appku rovnou na sekci)
   var initial = window.location.hash.replace("#", "") || DEFAULT_VIEW;
   var validViews = Array.prototype.map.call(views, function (v) { return v.dataset.view; });
@@ -72,27 +83,4 @@
   // zpřístupnit i jiným modulům (např. ai-coach.js potřebuje přepnout appku
   // na sekci "kouč", když se spouští vedení cíle přes tlačítko na kartě cíle)
   window.showView = showView;
-
-  // ---- Připomínky: volba se pamatuje v zařízení, upozornění zatím nechodí (Fáze 4) ----
-  var KLIC = "ai-kouc-pripominky";
-  var volby = { cviceni: true, cile: true, schranka: false };
-  try {
-    Object.assign(volby, JSON.parse(localStorage.getItem(KLIC) || "{}"));
-  } catch (err) { /* poškozený nebo nedostupný zápis: zůstává výchozí nastavení */ }
-
-  function ukazPripominku(id) {
-    var radek = document.querySelector('[data-pripominka="' + id + '"]');
-    if (radek) radek.setAttribute("aria-checked", String(!!volby[id]));
-    window.Svet.pripominka(id, !!volby[id]);
-  }
-  function prepniPripominku(id) {
-    volby[id] = !volby[id];
-    try { localStorage.setItem(KLIC, JSON.stringify(volby)); } catch (err) { /* soukromý režim */ }
-    ukazPripominku(id);
-  }
-  Object.keys(volby).forEach(ukazPripominku);
-  document.querySelectorAll("[data-pripominka]").forEach(function (radek) {
-    radek.addEventListener("click", function () { prepniPripominku(radek.dataset.pripominka); });
-  });
-  window.Svet.na("pripominka", prepniPripominku);
 })();

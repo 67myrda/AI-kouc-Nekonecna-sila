@@ -16,9 +16,10 @@ import {
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
 import { markTodayActivity } from "./progress.js";
-import { writeJournalEntry } from "./journal.js";
+import { writeJournalEntry, addJournalNote } from "./journal.js?v=2";
+import { formatCoachText } from "./text-kouce.js";
 import { PILIR_TITLES, ensureThread, loadThreadMessages, addThreadMessage, updateThreadSummary, getThreadMeta, clearThreadMessages } from "./threads.js";
-import { saveValueProfile } from "./values-coach.js";
+import { saveValueProfile } from "./values-coach.js?v=2";
 
 const WORKER_URL = "https://ai-kouc-proxy.67myrda.workers.dev/";
 const db = getFirestore(app);
@@ -67,7 +68,14 @@ let activeThreadId = "volny";
 // úplně vše, jen do API se posílá jen nedávný kontext)
 const MAX_API_HISTORY = 20;
 function historyForApi() {
-  return history.length > MAX_API_HISTORY ? history.slice(-MAX_API_HISTORY) : history;
+  let recent = history;
+  if (history.length > MAX_API_HISTORY) {
+    // ve vedeném rozhovoru nese první zpráva zadání celé cesty, tu držíme vždy
+    recent = guidedMode ? [history[0], ...history.slice(-(MAX_API_HISTORY - 1))] : history.slice(-MAX_API_HISTORY);
+  }
+  // Claude API chce, aby rozhovor začínal člověk; výřez historie (nebo lekce,
+  // jejíž zadání se neukládá) ale může začínat odpovědí kouče
+  return recent[0]?.role === "assistant" ? [{ role: "user", content: "(Navazujeme na náš předchozí rozhovor.)" }, ...recent] : recent;
 }
 
 // instrukce pro kouče, aby značil kroky a finální shrnutí strojově čitelně —
@@ -133,7 +141,8 @@ function showGuidedHeader(title, desc, topicId) {
   threadDescEl.textContent = desc;
   window.Svet.tema(topicId);
   window.Svet.zamkniKruh(true);
-  coachView.classList.add("kouc--vedeni", "kouc--uzky");
+  coachView.classList.add("kouc--vedeni");
+  setBigChat(true);
   goalBanner.style.display = "";
 }
 
@@ -166,9 +175,56 @@ function addIntro(text, buttonLabel, onClick) {
   messagesEl.appendChild(card);
 }
 
+// Když nevíš, čím začít: ťuknutím odejde celá věta.
+function addStarters(sentences) {
+  const row = document.createElement("div");
+  row.className = "zacatky";
+  sentences.forEach((text) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = text;
+    btn.addEventListener("click", () => {
+      if (sending) return;
+      row.remove();
+      setBigChat(true);
+      callCoach(text, true);
+    });
+    row.appendChild(btn);
+  });
+  messagesEl.appendChild(row);
+}
+
+// Smazání rozhovoru je až úplně nahoře nad první zprávou a na dvě ťuknutí.
+function addDeleteThread(threadId) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "smazat-rozhovor";
+  btn.textContent = "Smazat tenhle rozhovor";
+  let armed = false;
+  btn.addEventListener("click", async () => {
+    if (sending) return;
+    if (!armed) {
+      armed = true;
+      btn.classList.add("je-ostre");
+      btn.textContent = "Opravdu smazat? Nejde to vrátit";
+      setTimeout(() => { armed = false; btn.classList.remove("je-ostre"); btn.textContent = "Smazat tenhle rozhovor"; }, 5000);
+      return;
+    }
+    btn.disabled = true;
+    await clearThreadMessages(threadId);
+    await updateThreadSummary(threadId, "");
+    if (activeThreadId !== threadId || guidedMode) return;
+    setBigChat(false);
+    await switchThread(threadId);
+    refreshThreadMetas();
+  });
+  messagesEl.prepend(btn);
+}
+
 function showThreadIntro(threadId) {
   if (threadId === "volny") {
     addBubble("coach", "Ahoj! Na čem chceš dneska pracovat? Na stavu, na přesvědčení, na kotvení, nebo si probereme cíl?");
+    addStarters(["Potřebuju se zklidnit", "Čeká mě těžký rozhovor", "Nevím, jak se rozhodnout", "Chci do něčeho konečně začít"]);
   } else if (threadId === "hodnoty") {
     addIntro("Společně najdeme, na čem ti v životě opravdu záleží, a sestavíme tvůj žebříček.", "Objevit své hodnoty", () => window.dispatchEvent(new CustomEvent("hodnoty-coach-start")));
   } else {
@@ -180,9 +236,28 @@ function showThreadIntro(threadId) {
   }
 }
 
-/* ---- psaní: knihy odjedou nahoru, kocour otevře oko ---- */
+/* ---- velký rozhovor: knihy odjedou nahoru a text dostane celou stránku ----
+   Rozepsané téma se otevírá rovnou velké, prázdné ukáže knihy.
+   Tlačítko vpravo přepíná tam i zpátky. */
+function setBigChat(on) {
+  coachView.classList.toggle("kouc--uzky", on);
+  topicsBtn.querySelector("span").textContent = on ? "Témata" : "Přes celou stránku";
+}
+window.Svet.na("otevri", () => {
+  if (!goalsTopicOpen) setBigChat(true);
+});
+messagesEl.addEventListener("wheel", () => { if (history.length) setBigChat(true); }, { passive: true });
+messagesEl.addEventListener("touchmove", () => { if (history.length) setBigChat(true); }, { passive: true });
+
+/* vstupní pole roste s textem, až do necelé poloviny rozhovoru */
+function fitInput() {
+  inputEl.style.height = "auto";
+  inputEl.style.height = inputEl.scrollHeight + "px";
+}
+inputEl.addEventListener("input", fitInput);
+
 inputEl.addEventListener("focus", () => {
-  coachView.classList.add("kouc--uzky");
+  setBigChat(true);
   window.Svet.kocourPosloucha(true);
   setTimeout(scrollInputIntoView, 550);
 });
@@ -191,7 +266,7 @@ inputEl.addEventListener("blur", () => {
 });
 topicsBtn.addEventListener("click", () => {
   inputEl.blur();
-  coachView.classList.remove("kouc--uzky");
+  setBigChat(!coachView.classList.contains("kouc--uzky"));
 });
 
 // Přepne appku na jiné vlákno: vyprázdní chat na obrazovce, nahraje
@@ -209,7 +284,7 @@ async function loadMessagesIntoChat(threadId) {
   if (token !== loadToken) return -1;
   msgs.forEach((m) => {
     if (!m || !m.text) return;
-    addBubble(m.role === "user" ? "user" : "coach", m.text);
+    addBubble(m.role === "user" ? "user" : "coach", m.text, null, m.role !== "user");
     history.push({ role: m.role === "user" ? "user" : "assistant", content: m.text });
   });
   return msgs.length;
@@ -222,18 +297,45 @@ async function switchThread(threadId, { intro = true } = {}) {
   window.Svet.tema(threadId);
   updateThreadIndicator(threadId);
   const count = await loadMessagesIntoChat(threadId);
+  if (count > 0 && !guidedMode) addDeleteThread(threadId);
   if (count === 0 && intro && !guidedMode) showThreadIntro(threadId);
   return Math.max(0, count);
 }
 
-function addBubble(role, text, container) {
+// keep = pod odpovědí kouče nabídnout uložení do deníku
+function addBubble(role, text, container, keep = false) {
   const target = container || messagesEl;
   const bubble = document.createElement("div");
   bubble.className = "chat-bubble " + (role === "user" ? "chat-bubble--user" : "chat-bubble--coach");
-  bubble.textContent = text;
+  if (role === "user") bubble.textContent = text;
+  else bubble.appendChild(formatCoachText(text));
+  if (keep) bubble.appendChild(keepButton(text));
   target.appendChild(bubble);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return bubble;
+}
+
+function keepButton(text) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "uloz-myslenku";
+  btn.setAttribute("aria-label", "Uložit do deníku");
+  btn.title = "Uložit do deníku";
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-4-5 4Z"/></svg>';
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await addJournalNote("Myšlenka od kouče", text);
+      btn.classList.add("je-ulozeno");
+      btn.setAttribute("aria-label", "Uloženo v deníku");
+      btn.title = "Uloženo v deníku";
+    } catch (err) {
+      console.error("Uložení myšlenky do deníku selhalo:", err);
+      btn.disabled = false;
+      alert("Uložení se nezdařilo. Zkus to prosím znovu.");
+    }
+  });
+  return btn;
 }
 
 // Zobrazí jemné, ale viditelné upozornění, když odpověď kouče v krokovaném
@@ -594,24 +696,24 @@ async function callCoach(apiText, showUserBubble) {
       const parsed = parseCoachReply(rawReply);
       persistedCoachText = parsed.displayText;
       if (parsed.type === "summary") {
-        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl);
+        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl, true);
         collapseStepLive();
         showGoalSummaryCard(parsed.title, parsed.desc);
       } else if (parsed.type === "zebricek") {
-        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl);
+        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl, true);
         collapseStepLive();
         showValueProfileCard(parsed.values);
       } else if (parsed.type === "step") {
         if (parsed.step !== currentStep || !stepLiveEl) {
           openStepLive(parsed.step, parsed.displayText);
         }
-        addBubble("coach", parsed.displayText, stepLiveEl);
+        addBubble("coach", parsed.displayText, stepLiveEl, true);
       } else {
-        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl);
+        addBubble("coach", parsed.displayText, stepLiveEl || messagesEl, true);
         addStepNotice("⚠️ Kouč tentokrát nepoužil krokovou značku — postup/karta se teď nemusí aktualizovat správně. Klidně pokračuj, nebo napiš „shrň, kde jsme skončili“.");
       }
     } else {
-      addBubble("coach", rawReply, container);
+      addBubble("coach", rawReply, container, true);
     }
 
     if (showUserBubble) scrollInputIntoView();
@@ -639,12 +741,16 @@ async function sendMessage() {
   const text = inputEl.value.trim();
   if (!text || sending) return;
   inputEl.value = "";
+  fitInput();
+  messagesEl.querySelector(".zacatky")?.remove();
   await callCoach(text, true);
 }
 
 sendBtn.addEventListener("click", sendMessage);
 inputEl.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") sendMessage();
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  sendMessage();
 });
 
 // Přímý klik na "Kouč" v navigaci (ne přes konkrétní koncept/cíl) vždy
@@ -653,8 +759,8 @@ inputEl.addEventListener("keydown", (e) => {
 document.querySelectorAll('button[data-view="kouc"]').forEach((btn) => {
   btn.addEventListener("click", () => {
     if (guidedMode || sending) return;
-    coachView.classList.remove("kouc--uzky");
-    if (activeThreadId !== "volny" || goalsTopicOpen) switchThread("volny");
+    setBigChat(history.length > 0 && activeThreadId === "volny" && !goalsTopicOpen);
+    if (activeThreadId !== "volny" || goalsTopicOpen) switchThread("volny").then((count) => { if (activeThreadId === "volny") setBigChat(count > 0); });
     refreshThreadMetas();
   });
 });
@@ -664,7 +770,7 @@ onAuthStateChanged(auth, async (user) => {
   if (historyLoaded) return;
   historyLoaded = true;
   refreshThreadMetas();
-  if (!guidedMode && activeThreadId === "volny") await switchThread("volny");
+  if (!guidedMode && activeThreadId === "volny") setBigChat((await switchThread("volny")) > 0);
 });
 
 /* ==================== SPUŠTĚNÍ DNEŠNÍ LEKCE (koncept z "Dnes") ==================== */
@@ -684,6 +790,7 @@ window.addEventListener("concept-coach-start", (e) => {
     const threadId = PILIR_TITLES[concept.slug] ? concept.slug : "volny";
     detachPendingCall();
     if (guidedMode) clearActiveGoal();
+    setBigChat(true);
     const hadHistory = (await switchThread(threadId, { intro: false })) > 0;
 
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -774,14 +881,15 @@ function clearActiveGoal() {
   goalSaveBtn.style.display = "";
   collapseStepLive();
   hideStepProgress();
-  coachView.classList.remove("kouc--vedeni", "kouc--uzky");
+  coachView.classList.remove("kouc--vedeni");
+  setBigChat(false);
   window.Svet.zamkniKruh(false);
 }
 
 goalExitBtn.addEventListener("click", () => {
   detachPendingCall();
   clearActiveGoal();
-  switchThread("volny");
+  switchThread("volny").then((count) => setBigChat(count > 0));
   refreshThreadMetas();
 });
 

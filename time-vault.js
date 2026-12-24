@@ -143,6 +143,7 @@ function lockTypeLabel(vault) {
 function renderGrid() {
   gridEl.innerHTML = "";
   window.Svet.dnes({ trezory: Math.min(MAX_VAULTS, vaults.length) });
+  window.dispatchEvent(new CustomEvent("ai-kouc-stav", { detail: { trezor: vaults.find((v) => computeStatus(v) === "unlockable")?.title || null } }));
   for (let i = 0; i < MAX_VAULTS; i++) {
     const vault = vaults[i];
     const tile = document.createElement("button");
@@ -151,7 +152,7 @@ function renderGrid() {
       tile.className = "vault-tile vault-tile--empty";
       tile.innerHTML = `
         ${window.Svet.trezor("empty")}
-        <span class="vault-tile__caption">Uložit sen</span>
+        <span class="vault-tile__caption"><span class="vault-tile__plus" aria-hidden="true">+</span> Uložit sen</span>
       `;
       tile.addEventListener("click", () => openCreateForm());
       gridEl.appendChild(tile);
@@ -337,11 +338,16 @@ function openVaultTile(vault, status) {
 }
 
 async function revealVault(vault) {
+  // kolo se otočí, dveře povolí, uvnitř se rozsvítí — teprve pak sen
+  openModal(`<div class="vault-modal__trezor">${window.Svet.trezorOdemyka()}</div><h3>${escapeHtml(vault.title)}</h3><p class="card__body">Odemyká se…</p>`);
+  const klid = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  await new Promise((r) => setTimeout(r, klid ? 0 : 2600));
+  if (modalEl.style.display === "none") return;
   await addJournalEntry(`Otevřel/a jsi Trezor snů: ${vault.title}`);
 
   if (vault.lockType === "duration") {
     openModal(`
-      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
+      <div class="vault-modal__trezor">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Co dál s tímhle trezorem?</p>
@@ -369,7 +375,7 @@ async function revealVault(vault) {
 
   if (vault.lockType === "days") {
     openModal(`
-      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
+      <div class="vault-modal__trezor">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Trezor se po zavření znovu zapečetí na dalších ${vault.targetDays || DAYS_TARGET} dní s koučem.</p>
@@ -390,7 +396,7 @@ async function revealVault(vault) {
 
   if (vault.lockType === "yearly") {
     openModal(`
-      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
+      <div class="vault-modal__trezor">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Trezor se po zavření znovu zapečetí na dalších 365 dní.</p>

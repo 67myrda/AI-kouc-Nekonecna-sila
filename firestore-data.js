@@ -14,7 +14,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-auth.js";
 import { markTodayActivity } from "./progress.js";
-import { writeJournalEntry } from "./journal.js";
+import { writeJournalEntry } from "./journal.js?v=2";
 
 const db = getFirestore(app);
 

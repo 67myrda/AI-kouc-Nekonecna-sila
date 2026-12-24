@@ -204,6 +204,8 @@ onAuthStateChanged(auth, (user) => {
 
   const goalsQuery = query(collection(db, "users", user.uid, "goals"), orderBy("createdAt", "desc"));
   unsubGoals = onSnapshot(goalsQuery, (snap) => {
-    renderGoals(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const goals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderGoals(goals);
+    window.dispatchEvent(new CustomEvent("ai-kouc-stav", { detail: { aktivniCile: goals.filter((g) => g.status === "active").length } }));
   }, (err) => console.error("Goals sync chyba:", err));
 });

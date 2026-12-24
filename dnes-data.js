@@ -144,6 +144,7 @@ onAuthStateChanged(auth, (user) => {
 
       const progress = data.dailyProgress && data.dailyProgress.date === todayStr ? data.dailyProgress : null;
       renderSteps(progress);
+      window.dispatchEvent(new CustomEvent("ai-kouc-stav", { detail: { cviceniHotovo: !!progress?.koncept } }));
 
       renderSuggestedConcept(data.concepts || {}, data.lastConceptDiscussed || null);
     },
