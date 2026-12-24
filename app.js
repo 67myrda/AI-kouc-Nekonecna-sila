@@ -29,18 +29,26 @@
       }
     });
 
+    moreTrigger.classList.toggle("je-uvnitr", ["hodnoty", "techniky", "denik", "pripominky", "vysvetlivky"].indexOf(name) !== -1);
     closeMoreSheet();
     window.location.hash = name;
+    window.dispatchEvent(new CustomEvent("ai-kouc-zalozka", { detail: name }));
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   }
 
   function openMoreSheet() {
     moreSheet.classList.add("is-open");
+    moreTrigger.setAttribute("aria-expanded", "true");
   }
 
   function closeMoreSheet() {
     moreSheet.classList.remove("is-open");
+    moreTrigger.setAttribute("aria-expanded", "false");
   }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeMoreSheet();
+  });
 
   allNavButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -57,6 +65,16 @@
     if (e.target === moreSheet) closeMoreSheet();
   });
 
+  // spot na Vysvětlivkách: na mobilu na výšku, jinak na šířku; při odchodu se zastaví
+  var spot = document.getElementById("spot");
+  var spotTyp = window.innerWidth < 600 ? "vysku" : "sirku";
+  spot.poster = "spot-na-" + spotTyp + ".webp";
+  spot.src = "spot-na-" + spotTyp + ".mp4";
+  spot.classList.add("spot--" + spotTyp);
+  window.addEventListener("ai-kouc-zalozka", function (e) {
+    if (e.detail !== "vysvetlivky") spot.pause();
+  });
+
   // spustit z hashe v URL (umožní sdílet/otevřít appku rovnou na sekci)
   var initial = window.location.hash.replace("#", "") || DEFAULT_VIEW;
   var validViews = Array.prototype.map.call(views, function (v) { return v.dataset.view; });
@@ -65,13 +83,4 @@
   // zpřístupnit i jiným modulům (např. ai-coach.js potřebuje přepnout appku
   // na sekci "kouč", když se spouští vedení cíle přes tlačítko na kartě cíle)
   window.showView = showView;
-
-  // jiskrový kruh na "Dnes" — reálná data teď dodává dnes-data.js
-
-  // ---- přepínače v Připomínkách — jen vizuální stav, bez ukládání (Fáze 1) ----
-  document.querySelectorAll(".toggle").forEach(function (t) {
-    t.addEventListener("click", function () {
-      t.classList.toggle("is-on");
-    });
-  });
 })();
