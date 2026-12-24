@@ -211,8 +211,15 @@ function addDeleteThread(threadId) {
       return;
     }
     btn.disabled = true;
-    await clearThreadMessages(threadId);
-    await updateThreadSummary(threadId, "");
+    try {
+      await clearThreadMessages(threadId);
+      await updateThreadSummary(threadId, "");
+    } catch (err) {
+      console.error("Smazání rozhovoru selhalo:", err);
+      btn.disabled = false;
+      btn.textContent = "Smazání se nepovedlo, zkus to znovu";
+      return;
+    }
     if (activeThreadId !== threadId || guidedMode) return;
     setBigChat(false);
     await switchThread(threadId);
