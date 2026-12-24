@@ -40,7 +40,7 @@ function escapeHtml(str) {
 function formatDate(ts) {
   if (!ts || typeof ts.toDate !== "function") return "";
   const d = ts.toDate();
-  return `(${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()})`;
+  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`;
 }
 
 function renderProfile(profile, threadMeta) {
@@ -51,7 +51,10 @@ function renderProfile(profile, threadMeta) {
   resumeEl.style.display = hasInProgress ? "" : "none";
   currentEl.style.display = hasProfile ? "" : "none";
 
-  if (!hasProfile) return;
+  if (!hasProfile) {
+    window.Svet.hodnoty([]);
+    return;
+  }
   dateEl.textContent = formatDate(profile.createdAt);
   const rows = [...profile.values].sort((a, b) => (a.rank || 0) - (b.rank || 0));
   listEl.innerHTML = rows
@@ -61,18 +64,19 @@ function renderProfile(profile, threadMeta) {
           ? `<span class="badge badge--od">od čeho</span>`
           : `<span class="badge badge--k">k čemu</span>`;
       return `
-        <div class="value-row">
-          <div class="value-row__rank">${v.rank || ""}.</div>
-          <div class="value-row__body">
-            <div class="value-row__head">
+        <button type="button" class="value-row${v.direction === "od" ? " value-row--od" : ""}">
+          <span class="value-row__rank">${escapeHtml(v.rank || "")}</span>
+          <span class="value-row__body">
+            <span class="value-row__head">
               <span class="value-row__label">${escapeHtml(v.label)}</span>
               ${dirBadge}
-            </div>
-            ${v.rule ? `<div class="value-row__rule">${escapeHtml(v.rule)}</div>` : ""}
-          </div>
-        </div>`;
+            </span>
+            ${v.rule ? `<span class="value-row__rule">${escapeHtml(v.rule)}</span>` : ""}
+          </span>
+        </button>`;
     })
     .join("");
+  window.Svet.hodnoty(rows);
 }
 
 /**

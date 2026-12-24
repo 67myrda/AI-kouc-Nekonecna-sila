@@ -32,6 +32,9 @@ function applyConceptsToUI(concepts) {
     statConceptsEl.textContent = `${doneCount}/${CONCEPT_SLUGS.length}`;
   }
 
+  window.Svet.dnes({ hotove: { ...concepts } });
+  window.Svet.techniky({ hotove: { ...concepts } });
+
   conceptCards.forEach((card) => {
     const slug = card.dataset.concept;
     const done = !!concepts?.[slug];
@@ -39,7 +42,7 @@ function applyConceptsToUI(concepts) {
     const btn = card.querySelector(".concept-toggle");
 
     if (badge) {
-      badge.textContent = done ? "Splněno ✓" : "Nesplněno";
+      badge.textContent = done ? "Splněno" : "Ještě nepřečteno";
       badge.classList.toggle("badge--done", done);
     }
     if (btn) {

@@ -1,7 +1,7 @@
 /* ============================================================
    AI kouč – Nekonečná síla
    dnes-data.js — Dnes obrazovka: skutečné datum, řada dní,
-   dnešní kroky (ring), doporučený koncept dne z reálných dat.
+   dnešní kroky (hrnky), doporučený koncept dne z reálných dat.
    ============================================================ */
 
 import { app, auth } from "./firebase-init.js";
@@ -11,47 +11,55 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.16.0/f
 const db = getFirestore(app);
 
 const CONCEPTS = [
-  { slug: "modelovani", num: "01", title: "Modelování", desc: "Pokud někdo dosáhl mimořádného výsledku, jeho cesta je opakovatelná — přesvědčení, fyziologie, mentální syntaxe." },
-  { slug: "stav", num: "02", title: "Stav", desc: "Tvé výsledky vychází ze stavu, ve kterém jednáš. Stav lze vědomě měnit fyziologií i zaměřením pozornosti." },
-  { slug: "presvedceni", num: "03", title: "Přesvědčení", desc: "Sedm posilujících přesvědčení, která fungují jako filtr reality a nasměrovávají chování." },
-  { slug: "kotveni", num: "04", title: "Kotvení", desc: "Smyslový spouštěč, který kdykoli vyvolá zdrojný emocionální stav." },
-  { slug: "komunikace", num: "05", title: "Komunikace", desc: "Raport, zrcadlení a agreement frame jako základ ovlivňování bez manipulace." },
+  { slug: "modelovani", title: "Modelování", desc: "Pokud někdo dosáhl mimořádného výsledku, jeho cesta je opakovatelná: přesvědčení, fyziologie, mentální syntaxe." },
+  { slug: "stav", title: "Stav", desc: "Tvé výsledky vychází ze stavu, ve kterém jednáš. Stav lze vědomě měnit fyziologií i zaměřením pozornosti." },
+  { slug: "presvedceni", title: "Přesvědčení", desc: "Sedm posilujících přesvědčení, která fungují jako filtr reality a nasměrovávají chování." },
+  { slug: "kotveni", title: "Kotvení", desc: "Smyslový spouštěč, který kdykoli vyvolá zdrojný emocionální stav." },
+  { slug: "komunikace", title: "Komunikace", desc: "Raport, zrcadlení a agreement frame jako základ ovlivňování bez manipulace." },
 ];
 
 const dateEl = document.getElementById("today-date");
+const greetEl = document.getElementById("today-pozdrav");
 const streakEl = document.getElementById("stat-streak");
 const stepsEl = document.getElementById("stat-today-steps");
-const progressRing = document.querySelector(".spark-ring .progress");
+const stepsWordsEl = document.getElementById("today-kroky-slovy");
 const badgeEl = document.getElementById("today-concept-badge");
 const titleEl = document.getElementById("today-concept-title");
 const descEl = document.getElementById("today-concept-desc");
 const startBtn = document.getElementById("today-start-btn");
 const otherBtn = document.getElementById("today-other-btn");
 
-/* ---- dnešní datum česky ---- */
+/* ---- dnešní datum a pozdrav podle hodiny ---- */
 const DAYS = ["Neděle", "Pondělí", "Úterý", "Středa", "Čtvrtek", "Pátek", "Sobota"];
 const MONTHS = ["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"];
-if (dateEl) {
+function greeting(hour) {
+  if (hour >= 5 && hour < 10) return "Dobré ráno";
+  if (hour >= 10 && hour < 17) return "Dobrý den";
+  if (hour >= 17 && hour < 23) return "Dobrý večer";
+  return "Klidnou noc";
+}
+function renderDate() {
   const now = new Date();
-  dateEl.textContent = DAYS[now.getDay()] + ", " + now.getDate() + ". " + MONTHS[now.getMonth()];
+  if (dateEl) dateEl.textContent = DAYS[now.getDay()] + " " + now.getDate() + ". " + MONTHS[now.getMonth()];
+  if (greetEl) greetEl.textContent = greeting(now.getHours());
 }
+renderDate();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) renderDate();
+});
 
-/* ---- ring (dnešní kroky) — nastavení kruhu ---- */
-let ringCircumference = 0;
-if (progressRing) {
-  ringCircumference = 2 * Math.PI * 55;
-  progressRing.style.strokeDasharray = ringCircumference;
-  progressRing.style.strokeDashoffset = ringCircumference; // start na 0
-}
+/* ---- dnešní kroky: tři hrnky na polici, hotový krok = plný a kouří se z něj ---- */
+const STEPS = ["koncept", "kouc", "cile"];
 
-function setStepsRing(done) {
-  const fraction = Math.min(3, done) / 3;
-  if (stepsEl) stepsEl.textContent = Math.min(3, done) + "/3";
-  if (progressRing) {
-    requestAnimationFrame(() => {
-      progressRing.style.strokeDashoffset = ringCircumference * (1 - fraction);
-    });
-  }
+function renderSteps(progress) {
+  const done = STEPS.filter((k) => progress?.[k]).length;
+  if (stepsEl) stepsEl.textContent = done + "/3";
+  if (stepsWordsEl) stepsWordsEl.textContent = done === 3 ? "všechny 3 kroky" : done + " ze 3 kroků";
+  STEPS.forEach((k) => {
+    document.getElementById("krok-" + k)?.classList.toggle("je-hotovo", !!progress?.[k]);
+    const stateEl = document.getElementById("krok-" + k + "-stav");
+    if (stateEl) stateEl.textContent = progress?.[k] ? "hotovo" : "čeká";
+  });
 }
 
 /* ---- doporučený koncept dne ----
@@ -73,24 +81,24 @@ function renderSuggestedConcept(concepts, lastConceptDiscussed) {
   const next = continuation || CONCEPTS.find((c) => !concepts?.[c.slug]);
   currentConcept = next || null;
   currentConceptIsContinuation = !!continuation;
+  window.Svet.dnes({ aktualni: next ? next.slug : null });
+  window.Svet.techniky({ aktualni: next ? next.slug : null });
 
   if (!next) {
-    if (badgeEl) badgeEl.textContent = "Všechny koncepty splněné";
-    if (titleEl) titleEl.textContent = "Skvělá práce — projdi si je znovu, nebo si vyber vlastní téma";
-    if (descEl) descEl.textContent = "Můžeš se s koučem bavit o čemkoli, co tě dnes zajímá — nebo se vrátit k libovolnému konceptu na stránce Techniky.";
-    if (startBtn) startBtn.textContent = "Otevřít AI kouče";
+    if (badgeEl) badgeEl.textContent = "Všech pět knih přečteno";
+    if (titleEl) titleEl.textContent = "Skvělá práce";
+    if (descEl) descEl.textContent = "Můžeš si s koučem povídat o čemkoli, nebo se ke kterékoli knize vrátit.";
+    if (startBtn) startBtn.textContent = "Otevřít kouče";
     return;
   }
 
   if (badgeEl) {
-    badgeEl.textContent = currentConceptIsContinuation
-      ? "Pokračujeme — Koncept " + next.num + " — " + next.title
-      : "Koncept " + next.num + " — " + next.title;
+    badgeEl.textContent = currentConceptIsContinuation ? "Kniha se záložkou" : "Kniha na dnešek";
   }
   if (titleEl) titleEl.textContent = next.title;
   if (descEl) descEl.textContent = next.desc;
   if (startBtn) {
-    startBtn.textContent = currentConceptIsContinuation ? "Pokračovat v dnešní lekci" : "Spustit dnešní lekci";
+    startBtn.textContent = currentConceptIsContinuation ? "Pokračovat v lekci" : "Spustit lekci";
   }
 }
 
@@ -117,7 +125,7 @@ onAuthStateChanged(auth, (user) => {
     unsubscribe = null;
   }
   if (!user) {
-    setStepsRing(0);
+    renderSteps(null);
     renderSuggestedConcept({});
     return;
   }
@@ -132,11 +140,10 @@ onAuthStateChanged(auth, (user) => {
         return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
       })();
 
-      if (streakEl) streakEl.textContent = String(data.totalActiveDays || 0);
+      if (streakEl) streakEl.textContent = data.totalActiveDays ? data.totalActiveDays + ". den s koučem" : "začínáme";
 
       const progress = data.dailyProgress && data.dailyProgress.date === todayStr ? data.dailyProgress : null;
-      const doneCount = progress ? ["koncept", "kouc", "cile"].filter((k) => progress[k]).length : 0;
-      setStepsRing(doneCount);
+      renderSteps(progress);
 
       renderSuggestedConcept(data.concepts || {}, data.lastConceptDiscussed || null);
     },

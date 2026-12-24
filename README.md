@@ -11,7 +11,9 @@ povolených e-mailů. Databáze (ukládání cílů/hodnot/pokroku) přijde ve F
 ## Soubory appky
 
 - `index.html` — struktura appky + přihlašovací brána
-- `style.css` — veškeré styly
+- `style.css` — veškeré styly (vzhled „Světlo v okně“)
+- `svet.js` — kreslené scény všech záložek a jejich pohyb; data do nich posílají ostatní moduly přes `window.Svet`
+- `certina.svg`, `certina-hlava.svg`, `hvezda.svg` — obrázky použité ve scénách
 - `app.js` — navigace mezi sekcemi
 - `firebase-init.js` — přihlášení přes Google, kontrola seznamu povolených e-mailů
 

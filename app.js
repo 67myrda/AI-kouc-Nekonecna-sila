@@ -29,6 +29,7 @@
       }
     });
 
+    moreTrigger.classList.toggle("je-uvnitr", ["hodnoty", "techniky", "denik", "pripominky"].indexOf(name) !== -1);
     closeMoreSheet();
     window.location.hash = name;
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
@@ -36,11 +37,17 @@
 
   function openMoreSheet() {
     moreSheet.classList.add("is-open");
+    moreTrigger.setAttribute("aria-expanded", "true");
   }
 
   function closeMoreSheet() {
     moreSheet.classList.remove("is-open");
+    moreTrigger.setAttribute("aria-expanded", "false");
   }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeMoreSheet();
+  });
 
   allNavButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -66,12 +73,26 @@
   // na sekci "kouč", když se spouští vedení cíle přes tlačítko na kartě cíle)
   window.showView = showView;
 
-  // jiskrový kruh na "Dnes" — reálná data teď dodává dnes-data.js
+  // ---- Připomínky: volba se pamatuje v zařízení, upozornění zatím nechodí (Fáze 4) ----
+  var KLIC = "ai-kouc-pripominky";
+  var volby = { cviceni: true, cile: true, schranka: false };
+  try {
+    Object.assign(volby, JSON.parse(localStorage.getItem(KLIC) || "{}"));
+  } catch (err) { /* poškozený nebo nedostupný zápis: zůstává výchozí nastavení */ }
 
-  // ---- přepínače v Připomínkách — jen vizuální stav, bez ukládání (Fáze 1) ----
-  document.querySelectorAll(".toggle").forEach(function (t) {
-    t.addEventListener("click", function () {
-      t.classList.toggle("is-on");
-    });
+  function ukazPripominku(id) {
+    var radek = document.querySelector('[data-pripominka="' + id + '"]');
+    if (radek) radek.setAttribute("aria-checked", String(!!volby[id]));
+    window.Svet.pripominka(id, !!volby[id]);
+  }
+  function prepniPripominku(id) {
+    volby[id] = !volby[id];
+    try { localStorage.setItem(KLIC, JSON.stringify(volby)); } catch (err) { /* soukromý režim */ }
+    ukazPripominku(id);
+  }
+  Object.keys(volby).forEach(ukazPripominku);
+  document.querySelectorAll("[data-pripominka]").forEach(function (radek) {
+    radek.addEventListener("click", function () { prepniPripominku(radek.dataset.pripominka); });
   });
+  window.Svet.na("pripominka", prepniPripominku);
 })();

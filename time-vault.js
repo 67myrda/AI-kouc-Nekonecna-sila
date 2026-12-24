@@ -44,6 +44,9 @@ function openModal(html) {
   modalEl.style.display = "";
 }
 modalBackdrop.addEventListener("click", closeModal);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && modalEl.style.display !== "none") closeModal();
+});
 
 function escapeHtml(str) {
   const div = document.createElement("div");
@@ -112,13 +115,18 @@ function computeStatus(vault) {
   return "sealed";
 }
 
+function dniSlovy(n) {
+  return `${n} ${n === 1 ? "den" : n > 1 && n < 5 ? "dny" : "dní"}`;
+}
+
 function formatCountdown(targetDate) {
   const diffMs = new Date(targetDate) - new Date();
   if (diffMs <= 0) return "Připraveno k otevření";
   const days = Math.floor(diffMs / 86400000);
   const hours = Math.floor((diffMs % 86400000) / 3600000);
   const mins = Math.floor((diffMs % 3600000) / 60000);
-  if (days > 0) return `${days} d ${hours} h`;
+  if (days > 730) return `${Math.floor(days / 365)} ${days < 1825 ? "roky" : "let"} a ${dniSlovy(days % 365)}`;
+  if (days > 0) return `${dniSlovy(days)} a ${hours} h`;
   if (hours > 0) return `${hours} h ${mins} min`;
   return `${mins} min`;
 }
@@ -134,14 +142,16 @@ function lockTypeLabel(vault) {
 
 function renderGrid() {
   gridEl.innerHTML = "";
+  window.Svet.dnes({ trezory: Math.min(MAX_VAULTS, vaults.length) });
   for (let i = 0; i < MAX_VAULTS; i++) {
     const vault = vaults[i];
-    const tile = document.createElement("div");
+    const tile = document.createElement("button");
+    tile.type = "button";
     if (!vault) {
       tile.className = "vault-tile vault-tile--empty";
       tile.innerHTML = `
-        <img class="vault-tile__image vault-tile__image--empty" src="trezor-otevreny.webp" alt="" loading="lazy">
-        <span class="vault-tile__empty-label">Nový trezor snů</span>
+        ${window.Svet.trezor("empty")}
+        <span class="vault-tile__caption">Uložit sen</span>
       `;
       tile.addEventListener("click", () => openCreateForm());
       gridEl.appendChild(tile);
@@ -155,31 +165,35 @@ function renderGrid() {
     if (status === "sealed") {
       if (vault.lockType === "days") {
         const progress = Math.max(0, totalActiveDays - (vault.startDays || 0));
-        sub = `<div class="vault-tile__progress-label">${progress} / ${vault.targetDays || DAYS_TARGET} dní</div>`;
+        sub = `<span class="vault-tile__progress-label">${progress} / ${vault.targetDays || DAYS_TARGET} dní</span>`;
       } else {
         const target = vault.lockType === "yearly" ? vault.nextUnlockAt : vault.unlockAt;
-        sub = `<div class="vault-tile__countdown">${formatCountdown(target)}</div>`;
+        sub = `<span class="vault-tile__countdown">${formatCountdown(target)}</span>`;
       }
     } else if (status === "unlockable") {
-      sub = `<div class="vault-tile__countdown vault-tile__countdown--ready">Připraveno k otevření</div>`;
+      sub = `<span class="vault-tile__countdown vault-tile__countdown--ready">Připraveno k otevření</span>`;
     } else if (status === "open") {
-      sub = `<div class="vault-tile__countdown">Trvale otevřeno</div>`;
+      sub = `<span class="vault-tile__countdown">Trvale otevřeno</span>`;
     }
 
-    // zavřený obrázek = zamčeno (sealed i unlockable — rozdíl je jen v
-    // barevném zvýraznění rámu), otevřený obrázek = trvale odhaleno
-    const imageSrc = status === "open" ? "trezor-otevreny.webp" : "trezor-zavreny.webp";
+    // zavřený = zamčeno (připravený k otevření navíc září), otevřený = trvale odhaleno
     tile.innerHTML = `
-      <img class="vault-tile__image" src="${imageSrc}" alt="" loading="lazy">
-      <div class="vault-tile__caption">
-        <div class="vault-tile__title">${escapeHtml(vault.title)}</div>
-        <div class="vault-tile__type">${lockTypeLabel(vault)}</div>
+      ${window.Svet.trezor(status)}
+      <span class="vault-tile__caption">
+        <span class="vault-tile__title">${escapeHtml(vault.title)}</span>
+        <span class="vault-tile__type">${lockTypeLabel(vault)}</span>
         ${sub}
-      </div>
+      </span>
     `;
     tile.addEventListener("click", () => openVaultTile(vault, status));
     gridEl.appendChild(tile);
   }
+
+  // osmé místo na polici patří Jimbeamovi
+  const kocour = document.createElement("div");
+  kocour.className = "vault-tile vault-tile--jimbeam";
+  kocour.innerHTML = window.Svet.jimNaPolici();
+  gridEl.appendChild(kocour);
 }
 
 /* ==================== Formulář na založení nového trezoru ==================== */
@@ -288,7 +302,7 @@ function openVaultTile(vault, status) {
       detail = `Odemkne se za ${formatCountdown(target)}.`;
     }
     openModal(`
-      <img class="vault-modal__lock-icon" src="trezor-zavreny.webp" alt="">
+      <div class="vault-modal__trezor">${window.Svet.trezor("sealed")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body">Ještě je zamčeno. ${detail}</p>
       <button class="btn btn--ghost" id="vault-modal-close-btn">Zavřít</button>
@@ -299,7 +313,7 @@ function openVaultTile(vault, status) {
 
   if (status === "open") {
     openModal(`
-      <img class="vault-modal__lock-icon" src="trezor-otevreny.webp" alt="">
+      <div class="vault-modal__trezor">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <button class="btn btn--ghost" id="vault-modal-close-btn">Zavřít</button>
@@ -310,7 +324,7 @@ function openVaultTile(vault, status) {
 
   // status === "unlockable" — potvrzovací krok, pak odhalení
   openModal(`
-    <img class="vault-modal__lock-icon vault-modal__lock-icon--ready" src="trezor-zavreny.webp" alt="">
+    <div class="vault-modal__trezor">${window.Svet.trezor("unlockable")}</div>
     <h3>${escapeHtml(vault.title)}</h3>
     <p class="card__body">Tenhle trezor je připravený k otevření. Opravdu chceš nahlédnout?</p>
     <div class="form-actions">
@@ -327,7 +341,7 @@ async function revealVault(vault) {
 
   if (vault.lockType === "duration") {
     openModal(`
-      <img class="vault-modal__lock-icon vault-modal__lock-icon--ready" src="trezor-otevreny.webp" alt="">
+      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Co dál s tímhle trezorem?</p>
@@ -355,7 +369,7 @@ async function revealVault(vault) {
 
   if (vault.lockType === "days") {
     openModal(`
-      <img class="vault-modal__lock-icon vault-modal__lock-icon--ready" src="trezor-otevreny.webp" alt="">
+      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Trezor se po zavření znovu zapečetí na dalších ${vault.targetDays || DAYS_TARGET} dní s koučem.</p>
@@ -376,7 +390,7 @@ async function revealVault(vault) {
 
   if (vault.lockType === "yearly") {
     openModal(`
-      <img class="vault-modal__lock-icon vault-modal__lock-icon--ready" src="trezor-otevreny.webp" alt="">
+      <div class="vault-modal__trezor vault-modal__trezor--otevira">${window.Svet.trezor("open")}</div>
       <h3>${escapeHtml(vault.title)}</h3>
       <p class="card__body" style="white-space:pre-wrap">${escapeHtml(vault.text)}</p>
       <p class="card__body">Trezor se po zavření znovu zapečetí na dalších 365 dní.</p>

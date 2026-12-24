@@ -28,18 +28,13 @@ const inputEl = document.getElementById("chat-input");
 const sendBtn = document.getElementById("chat-send-btn");
 
 const goalBanner = document.getElementById("goal-coach-banner");
-const goalBannerTitle = document.getElementById("goal-coach-banner-title");
 const goalSaveBtn = document.getElementById("goal-coach-save-btn");
 const goalExitBtn = document.getElementById("goal-coach-exit-btn");
 
-const threadCurrentBtn = document.getElementById("thread-current-btn");
-const threadCurrentIcon = document.getElementById("thread-current-icon");
-const threadCurrentLabel = document.getElementById("thread-current-label");
-const threadListToggle = document.getElementById("thread-list-toggle");
-const threadPanel = document.getElementById("thread-panel");
-const threadFloatBtn = document.getElementById("thread-float-btn");
-const threadFloatIcon = document.getElementById("thread-float-icon");
-const threadBar = document.querySelector(".thread-bar");
+const coachView = document.getElementById("view-kouc");
+const threadLabelEl = document.getElementById("thread-current-label");
+const threadDescEl = document.getElementById("thread-current-popis");
+const topicsBtn = document.getElementById("temata-btn");
 
 const stepProgressEl = document.getElementById("step-progress");
 const stepProgressLabelEl = document.getElementById("step-progress-label");
@@ -96,228 +91,122 @@ function threadMetaFor(threadId) {
   return { type: "volny", title: "Rozhovor" };
 }
 
-/* ==================== FÁZE 3: LIŠTA + SEZNAM VLÁKEN ==================== */
+/* ==================== TÉMATA: KRUH KNIH ====================
+   Knihy kreslí a točí svet.js, tady se jen řeší, která konverzace
+   je vepředu. Vedený rozhovor (cíl, hodnoty) kruh zamkne. */
 
-const THREAD_ICON = {
-  volny: "#icon-coach",
-  hodnoty: "#icon-values",
-};
-const PILIR_ICON = {
-  modelovani: "#icon-pilir-modelovani",
-  stav: "#icon-pilir-stav",
-  presvedceni: "#icon-pilir-presvedceni",
-  kotveni: "#icon-pilir-kotveni",
-  komunikace: "#icon-pilir-komunikace",
-};
-function iconForThread(threadId) {
-  if (THREAD_ICON[threadId]) return THREAD_ICON[threadId];
-  if (PILIR_ICON[threadId]) return PILIR_ICON[threadId];
-  return "#icon-coach";
-}
-
-// Pevný seznam vláken appky, v pořadí, v jakém je ukázat v panelu.
-// "Hledání cíle" mezi nimi chybí záměrně — cíle mají vlastních víc
-// vláken (jedno na cíl) a žijou ve svém vlastním mechanismu na
-// záložce Hledání cíle, ne tady v pevném seznamu.
 const FIXED_THREAD_IDS = ["volny", "modelovani", "stav", "presvedceni", "kotveni", "komunikace", "hodnoty"];
 
-function updateThreadIndicator(threadId, titleOverride) {
-  threadCurrentIcon.querySelector("use").setAttribute("href", iconForThread(threadId));
-  threadCurrentLabel.textContent = titleOverride || threadMetaFor(threadId).title;
-  threadFloatIcon.querySelector("use").setAttribute("href", iconForThread(threadId));
-}
-
+const MONTHS_GEN = ["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"];
 function formatThreadDate(ts) {
-  if (!ts || typeof ts.toDate !== "function") return "Ještě žádná zpráva";
+  if (!ts || typeof ts.toDate !== "function") return "";
   const d = ts.toDate();
-  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+  const startOfDay = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const daysAgo = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  if (daysAgo === 0) return "Dnes";
+  if (daysAgo === 1) return "Včera";
+  return `${d.getDate()}. ${MONTHS_GEN[d.getMonth()]}`;
 }
 
-const carouselWrap = document.getElementById("thread-carousel-wrap");
-const carouselStack = document.getElementById("thread-carousel-stack");
-const carouselDots = document.getElementById("thread-carousel-dots");
-const carouselPrevBtn = document.getElementById("thread-carousel-prev");
-const carouselNextBtn = document.getElementById("thread-carousel-next");
+let threadMetas = {};
+let goalsTopicOpen = false; // vepředu je kniha „Hledání cíle“ — ta nemá vlastní chat
 
-function accentForThread(id) {
-  if (id === "hodnoty" || id === "__cile__") return "#ffc94a";
-  if (PILIR_ICON[id]) return "#ff6a4d";
-  return "#7c6bf0";
+async function refreshThreadMetas() {
+  const metas = await Promise.all(FIXED_THREAD_IDS.map((id) => getThreadMeta(id)));
+  threadMetas = Object.fromEntries(FIXED_THREAD_IDS.map((id, i) => [id, metas[i]]));
+  window.Svet.zalozky(Object.fromEntries(FIXED_THREAD_IDS.map((id) => [id, !!threadMetas[id]?.lastMessageAt])));
+  if (!guidedMode && !goalsTopicOpen) updateThreadIndicator(activeThreadId);
 }
 
-function hexToRgba(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+function updateThreadIndicator(threadId) {
+  threadLabelEl.textContent = threadMetaFor(threadId).title;
+  const meta = threadMetas[threadId];
+  const parts = [formatThreadDate(meta?.lastMessageAt), meta?.summary].filter(Boolean);
+  threadDescEl.textContent = parts.length ? parts.join(". ") : "Zatím nezačato";
 }
 
-let carouselData = [];
-let carouselPreview = 0;
-
-async function renderThreadPanel() {
-  carouselStack.innerHTML = '<div style="padding:0.6rem;color:var(--text-faint);font-size:0.85rem;text-align:center">Načítám…</div>';
-
-  const rows = await Promise.all(
-    FIXED_THREAD_IDS.map(async (id) => {
-      const meta = await getThreadMeta(id);
-      return {
-        id,
-        title: threadMetaFor(id).title,
-        meta: formatThreadDate(meta && meta.lastMessageAt),
-        summary: (meta && meta.summary) || (meta && meta.lastMessageAt ? "" : "Zatím nezačato — klikni a pojďme na to."),
-        icon: iconForThread(id),
-      };
-    })
-  );
-  rows.push({
-    id: "__cile__",
-    title: "Hledání cíle",
-    meta: "",
-    summary: "Každý rozjetý cíl má vlastní rozhovor",
-    icon: "#icon-goals",
-  });
-
-  carouselData = rows;
-  const idx = rows.findIndex((r) => r.id === activeThreadId);
-  carouselPreview = idx >= 0 ? idx : 0;
-  renderCarousel();
+// vedený rozhovor: název nahoře, kniha tématu vepředu, kruh stojí
+function showGuidedHeader(title, desc, topicId) {
+  goalsTopicOpen = false;
+  setInputEnabled(true);
+  threadLabelEl.textContent = title;
+  threadDescEl.textContent = desc;
+  window.Svet.tema(topicId);
+  window.Svet.zamkniKruh(true);
+  coachView.classList.add("kouc--vedeni", "kouc--uzky");
+  goalBanner.style.display = "";
 }
 
-function renderCarousel() {
-  carouselStack.innerHTML = "";
-  carouselDots.innerHTML = "";
-  const total = carouselData.length;
-
-  carouselData.forEach((item, i) => {
-    let offset = i - carouselPreview;
-    if (offset > total / 2) offset -= total;
-    if (offset < -total / 2) offset += total;
-    const abs = Math.abs(offset);
-    if (abs > 2) return;
-
-    const y = offset * 82;
-    const scale = 1 - abs * 0.1;
-    const rotate = offset * -10;
-    const depthZ = -abs * 90;
-    const opacity = abs === 0 ? 1 : abs === 1 ? 0.62 : 0.24;
-    const accent = accentForThread(item.id);
-
-    const card = document.createElement("div");
-    card.className = "thread-carousel-card";
-    card.style.transform = `translate(-50%, calc(-50% + ${y}px)) translateZ(${depthZ}px) rotateX(${rotate}deg) scale(${scale})`;
-    card.style.opacity = opacity;
-    card.style.background = abs === 0
-      ? `linear-gradient(160deg, ${hexToRgba(accent, 0.22)}, var(--bg-elevated-2))`
-      : "var(--bg-elevated)";
-    card.style.borderColor = abs === 0 ? hexToRgba(accent, 0.4) : "transparent";
-    card.style.boxShadow = abs === 0
-      ? `0 0 0 1px ${hexToRgba(accent, 0.2)}, 0 10px 28px ${hexToRgba(accent, 0.28)}, 0 4px 14px rgba(0,0,0,0.5)`
-      : `0 10px 26px rgba(0,0,0,0.55)`;
-
-    card.innerHTML = `
-      <div class="thread-carousel-card__icon" style="background:${abs === 0 ? accent : hexToRgba(accent, 0.16)}; color:${abs === 0 ? "#14121f" : accent}">
-        <svg><use href="${item.icon}"/></svg>
-      </div>
-      <div class="thread-carousel-card__body">
-        <div class="thread-carousel-card__title">${item.title}</div>
-        ${item.meta ? `<div class="thread-carousel-card__meta">${item.meta}</div>` : ""}
-        ${abs === 0 && item.summary ? `<div class="thread-carousel-card__summary">${item.summary}</div>` : ""}
-      </div>
-    `;
-    card.addEventListener("click", () => openCarouselItem(item));
-    carouselStack.appendChild(card);
-  });
-
-  carouselData.forEach((_, i) => {
-    const dot = document.createElement("span");
-    if (i === carouselPreview) dot.className = "is-active";
-    carouselDots.appendChild(dot);
-  });
+function setInputEnabled(on) {
+  inputEl.disabled = !on;
+  sendBtn.disabled = !on;
 }
 
-async function openCarouselItem(item) {
-  closeThreadPanel();
-  if (item.id === "__cile__") {
-    if (window.showView) window.showView("cile");
-    return;
+function showGoalsTopic() {
+  goalsTopicOpen = true;
+  loadToken++;
+  messagesEl.innerHTML = "";
+  setInputEnabled(false);
+  threadLabelEl.textContent = "Hledání cíle";
+  threadDescEl.textContent = "Každý cíl má vlastní rozhovor";
+  addIntro("Cesta k cíli má dvanáct kroků a začíná na záložce Hledání cíle. Tam si vybereš, jestli jdeš za tím, po čem už toužíš, nebo to teprve hledáš.", "Otevřít hledání cíle", () => window.showView?.("cile"));
+}
+
+window.Svet.na("tema", (id) => {
+  if (id === "__cile__") showGoalsTopic();
+  else switchThread(id);
+});
+
+// Úvod prázdného tématu: jedna věta a jedno tlačítko, žádné prázdné okno.
+function addIntro(text, buttonLabel, onClick) {
+  const card = document.createElement("div");
+  card.className = "card uvod";
+  card.innerHTML = `<p class="card__body" style="margin:0">${escapeHtmlLocal(text)}</p><button type="button" class="btn btn--primary btn--sm">${escapeHtmlLocal(buttonLabel)}</button>`;
+  card.querySelector("button").addEventListener("click", onClick);
+  messagesEl.appendChild(card);
+}
+
+function showThreadIntro(threadId) {
+  if (threadId === "volny") {
+    addBubble("coach", "Ahoj! Na čem chceš dneska pracovat? Na stavu, na přesvědčení, na kotvení, nebo si probereme cíl?");
+  } else if (threadId === "hodnoty") {
+    addIntro("Společně najdeme, na čem ti v životě opravdu záleží, a sestavíme tvůj žebříček.", "Objevit své hodnoty", () => window.dispatchEvent(new CustomEvent("hodnoty-coach-start")));
+  } else {
+    const card = document.querySelector(`.concept-card[data-concept="${threadId}"]`);
+    const desc = card?.querySelector("p")?.textContent?.trim() || "";
+    addIntro(desc, "Spustit lekci", () => window.dispatchEvent(new CustomEvent("concept-coach-start", {
+      detail: { slug: threadId, title: PILIR_TITLES[threadId], desc },
+    })));
   }
-  if (item.id !== activeThreadId) {
-    await switchThread(item.id);
-  }
-  updateThreadIndicator(item.id);
 }
 
-carouselPrevBtn.addEventListener("click", () => {
-  carouselPreview = (carouselPreview - 1 + carouselData.length) % carouselData.length;
-  renderCarousel();
+/* ---- psaní: knihy odjedou nahoru, kocour otevře oko ---- */
+inputEl.addEventListener("focus", () => {
+  coachView.classList.add("kouc--uzky");
+  window.Svet.kocourPosloucha(true);
+  setTimeout(scrollInputIntoView, 550);
 });
-carouselNextBtn.addEventListener("click", () => {
-  carouselPreview = (carouselPreview + 1) % carouselData.length;
-  renderCarousel();
+inputEl.addEventListener("blur", () => {
+  if (!sending) window.Svet.kocourPosloucha(false);
 });
-
-let carouselDragStartY = null;
-let carouselDragStartX = null;
-let carouselIsDragging = false;
-carouselWrap.addEventListener("pointerdown", (e) => {
-  carouselDragStartY = e.clientY;
-  carouselDragStartX = e.clientX;
-  carouselIsDragging = false;
-});
-carouselWrap.addEventListener("pointermove", (e) => {
-  if (carouselDragStartY === null) return;
-  const dy = e.clientY - carouselDragStartY;
-  const dx = e.clientX - carouselDragStartX;
-  if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {
-    carouselIsDragging = true;
-    e.preventDefault();
-  }
-});
-carouselWrap.addEventListener("pointerup", (e) => {
-  if (carouselDragStartY === null) return;
-  if (carouselIsDragging) {
-    const dy = e.clientY - carouselDragStartY;
-    if (dy < -36) { carouselPreview = (carouselPreview + 1) % carouselData.length; renderCarousel(); }
-    else if (dy > 36) { carouselPreview = (carouselPreview - 1 + carouselData.length) % carouselData.length; renderCarousel(); }
-  }
-  carouselDragStartY = null;
-  carouselDragStartX = null;
-  carouselIsDragging = false;
-});
-
-function openThreadPanel() {
-  threadPanel.style.display = "";
-  threadFloatBtn.style.display = "none";
-  renderThreadPanel();
-}
-
-function closeThreadPanel() {
-  threadPanel.style.display = "none";
-  if (!guidedMode) threadFloatBtn.style.display = "flex";
-}
-
-threadListToggle.addEventListener("click", () => {
-  const willOpen = threadPanel.style.display === "none";
-  if (willOpen) openThreadPanel();
-  else closeThreadPanel();
-});
-
-threadFloatBtn.addEventListener("click", openThreadPanel);
-
-threadCurrentBtn.addEventListener("click", () => {
-  threadListToggle.click();
+topicsBtn.addEventListener("click", () => {
+  inputEl.blur();
+  coachView.classList.remove("kouc--uzky");
 });
 
 // Přepne appku na jiné vlákno: vyprázdní chat na obrazovce, nahraje
 // uloženou historii TOHOTO vlákna a nastaví ho jako aktivní pro další
-// zprávy. Když appku teprve otevíráš (fromInit=true), messagesEl se
-// nemaže (je už prázdný) a jen se rovnou naplní.
+// zprávy. Prázdnému vláknu přidá úvod s tlačítkem (intro).
 // Sdílené jádro nahrání zpráv vlákna do obrazovky + history — používá
 // switchThread (volná vlákna) i obnovení přerušeného krokovaného rozhovoru
 // (Hledání cíle / Hodnoty), viz níže.
+let loadToken = 0; // rychlé točení kruhem: platí jen poslední vybrané téma
 async function loadMessagesIntoChat(threadId) {
+  const token = ++loadToken;
   messagesEl.innerHTML = "";
   history = [];
   const msgs = await loadThreadMessages(threadId);
+  if (token !== loadToken) return -1;
   msgs.forEach((m) => {
     if (!m || !m.text) return;
     addBubble(m.role === "user" ? "user" : "coach", m.text);
@@ -326,10 +215,15 @@ async function loadMessagesIntoChat(threadId) {
   return msgs.length;
 }
 
-async function switchThread(threadId, { fromInit = false } = {}) {
+async function switchThread(threadId, { intro = true } = {}) {
   activeThreadId = threadId;
+  goalsTopicOpen = false;
+  setInputEnabled(true);
+  window.Svet.tema(threadId);
   updateThreadIndicator(threadId);
-  return loadMessagesIntoChat(threadId);
+  const count = await loadMessagesIntoChat(threadId);
+  if (count === 0 && intro && !guidedMode) showThreadIntro(threadId);
+  return Math.max(0, count);
 }
 
 function addBubble(role, text, container) {
@@ -376,45 +270,35 @@ function addTypingBubble(container) {
   return bubble;
 }
 
-// na mobilu klávesnice často schová vstupní pole nebo poslední zprávu —
-// po každé akci ho aktivně dorovnáme do viditelné oblasti
+// po každé akci držíme na očích poslední zprávu (vstupní pole je vidět vždy)
 function scrollInputIntoView() {
   requestAnimationFrame(() => {
-    inputEl.scrollIntoView({ block: "center", behavior: "smooth" });
+    messagesEl.scrollTop = messagesEl.scrollHeight;
   });
 }
 
-inputEl.addEventListener("focus", () => {
-  // malé zpoždění, ať se stihne doanimovat vysunutí klávesnice
-  setTimeout(scrollInputIntoView, 300);
+// Zprávy se často nahrají, dokud je záložka skrytá, a okno mění výšku
+// (klávesnice, knihy) — kdo byl dole, zůstává dole.
+let stickToBottom = true;
+messagesEl.addEventListener("scroll", () => {
+  if (messagesEl.clientHeight) stickToBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 60;
 });
+new ResizeObserver(() => {
+  if (stickToBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+}).observe(messagesEl);
 
 /* ==================== KROKOVÝ PROGRESS BAR (1–12) ==================== */
 
-function ensureStepDots() {
-  if (stepProgressDotsEl.childElementCount === stepTotal) return;
-  stepProgressDotsEl.innerHTML = "";
-  for (let i = 1; i <= stepTotal; i++) {
-    const dot = document.createElement("span");
-    dot.className = "step-progress__dot";
-    dot.dataset.step = String(i);
-    stepProgressDotsEl.appendChild(dot);
-  }
-}
-
 function updateStepProgressUI(step) {
-  ensureStepDots();
+  const n = Math.max(1, Math.min(stepTotal, step));
   stepProgressEl.style.display = "";
-  stepProgressLabelEl.textContent = `Krok ${step} / ${stepTotal}`;
-  Array.from(stepProgressDotsEl.children).forEach((dot) => {
-    const n = Number(dot.dataset.step);
-    dot.classList.toggle("is-done", n < step);
-    dot.classList.toggle("is-active", n === step);
-  });
+  stepProgressLabelEl.textContent = `Krok ${n} z ${stepTotal}`;
+  stepProgressDotsEl.innerHTML = window.Svet.souhvezdi(n, stepTotal);
 }
 
 function hideStepProgress() {
   stepProgressEl.style.display = "none";
+  stepProgressLabelEl.textContent = "";
 }
 
 /* ==================== SBALOVÁNÍ KROKŮ DO KARET ==================== */
@@ -634,17 +518,36 @@ function guidedThreadMeta(threadId) {
   return {};
 }
 
-async function persistTurnMessage(role, text) {
-  const targetId = guidedMode ? guidedThreadId() : activeThreadId;
-  if (!targetId) return;
-  await addThreadMessage(targetId, role, text, guidedMode ? guidedThreadMeta(targetId) : threadMetaFor(targetId));
+// Kam patří právě probíhající výměna — určí se při odeslání, ne až přijde odpověď.
+function currentTarget() {
+  const id = guidedMode ? guidedThreadId() : activeThreadId;
+  return id ? { id, meta: guidedMode ? guidedThreadMeta(id) : threadMetaFor(id) } : null;
+}
+
+async function persistTurnMessage(role, text, target) {
+  if (!target) return;
+  await addThreadMessage(target.id, role, text, target.meta);
+}
+
+// Začíná-li se jiný rozhovor, dokud kouč ještě odpovídá na ten předchozí,
+// jeho odpověď se jen tiše uloží do původního vlákna a na obrazovku nemluví.
+let callId = 0;
+function detachPendingCall() {
+  callId++;
+  sending = false;
+  setInputEnabled(true);
+  window.Svet.kocourPosloucha(false);
 }
 
 async function callCoach(apiText, showUserBubble) {
   if (sending) return;
   sending = true;
-  inputEl.disabled = true;
-  sendBtn.disabled = true;
+  const myCall = ++callId;
+  const target = currentTarget();
+  const isCurrent = () => myCall === callId;
+  setInputEnabled(false);
+  window.Svet.zamkniKruh(true);
+  window.Svet.kocourPosloucha(true);
 
   const container = guidedMode && stepLiveEl ? stepLiveEl : messagesEl;
 
@@ -652,7 +555,7 @@ async function callCoach(apiText, showUserBubble) {
     addBubble("user", apiText, container);
     transcriptLog.push({ who: "Ty", text: apiText });
     scrollInputIntoView();
-    persistTurnMessage("user", apiText);
+    persistTurnMessage("user", apiText, target);
   }
   history.push({ role: "user", content: apiText + guidedReminderSuffix() });
 
@@ -668,6 +571,12 @@ async function callCoach(apiText, showUserBubble) {
 
     const data = await res.json();
     typingBubble.remove();
+
+    if (!isCurrent()) {
+      const lateReply = (data.content || []).map((block) => block.text || "").join("");
+      if (lateReply) persistTurnMessage("coach", target?.meta?.type === "pilir" || target?.meta?.type === "volny" ? lateReply : parseCoachReply(lateReply).displayText, target);
+      return;
+    }
 
     if (data.error || !data.content) {
       console.error("AI kouč chyba:", data);
@@ -706,18 +615,23 @@ async function callCoach(apiText, showUserBubble) {
     }
 
     if (showUserBubble) scrollInputIntoView();
-    persistTurnMessage("coach", persistedCoachText);
+    persistTurnMessage("coach", persistedCoachText, target);
     if (showUserBubble) markTodayActivity("kouc");
   } catch (err) {
     typingBubble.remove();
     console.error(err);
+    if (!isCurrent()) return;
     addBubble("coach", "Nepodařilo se spojit s koučem. Zkontroluj připojení a zkus to znovu.", container);
     history.pop();
   } finally {
+    if (!isCurrent()) return;
     sending = false;
-    inputEl.disabled = false;
-    sendBtn.disabled = false;
-    inputEl.focus();
+    setInputEnabled(true);
+    window.Svet.zamkniKruh(guidedMode);
+    window.Svet.kocourPosloucha(false);
+    // po vlastní zprávě pokračuj v psaní; po spuštění lekce klávesnici nevytahujeme
+    if (showUserBubble) inputEl.focus();
+    if (!guidedMode) refreshThreadMetas();
   }
 }
 
@@ -734,15 +648,14 @@ inputEl.addEventListener("keydown", (e) => {
 });
 
 // Přímý klik na "Kouč" v navigaci (ne přes konkrétní koncept/cíl) vždy
-// znamená Volný rozhovor — pokud appka zrovna ukazuje jiné vlákno
-// (Pilíř), přepneme zpátky. V krokovaném režimu (Hledání cíle) do
-// téhle logiky nezasahujeme, to má svůj vlastní mechanismus opuštění.
+// znamená Volný rozhovor. Do vedeného rozhovoru nezasahujeme, ten má
+// vlastní tlačítko na ukončení.
 document.querySelectorAll('button[data-view="kouc"]').forEach((btn) => {
   btn.addEventListener("click", () => {
-    if (!guidedMode) {
-      if (activeThreadId !== "volny") switchThread("volny");
-      openThreadPanel();
-    }
+    if (guidedMode || sending) return;
+    coachView.classList.remove("kouc--uzky");
+    if (activeThreadId !== "volny" || goalsTopicOpen) switchThread("volny");
+    refreshThreadMetas();
   });
 });
 
@@ -750,10 +663,8 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) return;
   if (historyLoaded) return;
   historyLoaded = true;
-  await switchThread("volny", { fromInit: true });
-  if (messagesEl.childElementCount === 0) {
-    addBubble("coach", "Ahoj! Na čem chceš dneska pracovat — na stavu, na přesvědčení, na kotvení, nebo si probereme cíl?");
-  }
+  refreshThreadMetas();
+  if (!guidedMode && activeThreadId === "volny") await switchThread("volny");
 });
 
 /* ==================== SPUŠTĚNÍ DNEŠNÍ LEKCE (koncept z "Dnes") ==================== */
@@ -771,12 +682,9 @@ window.addEventListener("concept-coach-start", (e) => {
     // rozhovoru i ostatních Pilířů — appka nejdřív nahraje jeho dosavadní
     // historii (kontinuita), teprve pak pošle nové zadání lekce.
     const threadId = PILIR_TITLES[concept.slug] ? concept.slug : "volny";
-    let hadHistory;
-    if (threadId !== activeThreadId) {
-      hadHistory = (await switchThread(threadId)) > 0;
-    } else {
-      hadHistory = messagesEl.childElementCount > 0;
-    }
+    detachPendingCall();
+    if (guidedMode) clearActiveGoal();
+    const hadHistory = (await switchThread(threadId, { intro: false })) > 0;
 
     messagesEl.scrollTop = messagesEl.scrollHeight;
     scrollInputIntoView();
@@ -812,6 +720,7 @@ window.addEventListener("concept-coach-start", (e) => {
 /* ==================== HLEDÁNÍ CÍLE — SPOLEČNÝ RESET STAVU ==================== */
 
 function resetGuidedChat() {
+  detachPendingCall();
   switchToCoachView();
   messagesEl.innerHTML = "";
   history = [];
@@ -828,11 +737,8 @@ function setActiveGoal(goal) {
   valueDiscoveryActive = false;
   guidedMode = true;
   stepTotal = 12;
-  goalBannerTitle.textContent = goal.title;
-  goalBanner.style.display = "";
+  showGuidedHeader(goal.title, "Cesta k cíli", "__cile__");
   goalSaveBtn.style.display = "";
-  threadBar.style.display = "none";
-  threadPanel.style.display = "none";
 }
 
 function setDiscoveryMode(mode) {
@@ -841,13 +747,10 @@ function setDiscoveryMode(mode) {
   valueDiscoveryActive = false;
   guidedMode = true;
   stepTotal = 12;
-  goalBannerTitle.textContent = mode === 1 ? "Cíl, po kterém toužím" : "Cíl, který hledám";
-  goalBanner.style.display = "";
+  showGuidedHeader(mode === 1 ? "Cíl, po kterém toužím" : mode === 2 ? "Cíl, který hledám" : "Hledání cíle", mode ? "Dvanáct kroků ke tvému cíli" : "Pokračujeme, kde jsme skončili", "__cile__");
   // souhrnná karta na konci má vlastní tlačítko na uložení — tlačítko
   // "Uložit rozhovor k cíli" tady nedává smysl, dokud cíl ještě neexistuje
   goalSaveBtn.style.display = "none";
-  threadBar.style.display = "none";
-  threadPanel.style.display = "none";
 }
 
 function setValueDiscoveryMode() {
@@ -856,13 +759,10 @@ function setValueDiscoveryMode() {
   valueDiscoveryActive = true;
   guidedMode = true;
   stepTotal = 6;
-  goalBannerTitle.textContent = "Objevení hodnot";
-  goalBanner.style.display = "";
+  showGuidedHeader("Objevení hodnot", "Šest kroků k tvému žebříčku", "hodnoty");
   // stejně jako u objevovacího rozhovoru cíle — uložení jede přes vlastní
   // tlačítko na souhrnné kartě na konci, ne přes tohle
   goalSaveBtn.style.display = "none";
-  threadBar.style.display = "none";
-  threadPanel.style.display = "none";
 }
 
 function clearActiveGoal() {
@@ -874,12 +774,15 @@ function clearActiveGoal() {
   goalSaveBtn.style.display = "";
   collapseStepLive();
   hideStepProgress();
-  threadBar.style.display = "";
-  updateThreadIndicator(activeThreadId);
+  coachView.classList.remove("kouc--vedeni", "kouc--uzky");
+  window.Svet.zamkniKruh(false);
 }
 
 goalExitBtn.addEventListener("click", () => {
+  detachPendingCall();
   clearActiveGoal();
+  switchThread("volny");
+  refreshThreadMetas();
 });
 
 goalSaveBtn.addEventListener("click", async () => {
@@ -1005,6 +908,7 @@ window.addEventListener("hodnoty-coach-start", () => {
 /* ==================== OBNOVENÍ PŘERUŠENÉHO KROKOVANÉHO ROZHOVORU ==================== */
 
 window.addEventListener("hodnoty-coach-resume", async () => {
+  detachPendingCall();
   switchToCoachView();
   transcriptLog = [];
   currentStep = 0;
@@ -1027,6 +931,7 @@ window.addEventListener("hodnoty-coach-resume", async () => {
 });
 
 window.addEventListener("cile-objevovani-resume", async () => {
+  detachPendingCall();
   switchToCoachView();
   transcriptLog = [];
   currentStep = 0;
@@ -1034,7 +939,6 @@ window.addEventListener("cile-objevovani-resume", async () => {
   stepLiveLabel = "";
   hideStepProgress();
   setDiscoveryMode(null);
-  goalBannerTitle.textContent = "Hledání cíle (pokračování)";
 
   await loadMessagesIntoChat("cil-objevovani");
   history.forEach((h) => {
